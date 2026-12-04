@@ -5,10 +5,12 @@
 mod gl;
 #[allow(dead_code)]
 mod math;
+mod rooms_ui;
 mod scene;
 mod view;
 
-use scene::{CamMode, Frame, Scene};
+use rooms_ui::{Part, PalDrag, Pinned, RoomDrag, SheetDrag};
+use scene::{CamMode, Frame, Pulse, Scene};
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 use view::{Crossing, LEVELS, SINR_LEVELS};
 use wasm_bindgen::{prelude::*, Clamped, JsCast};
@@ -19,6 +21,7 @@ use web_sys::{
 };
 use wifi_core::pdr::{calibrate_step, Mark, StepDetector, Walk};
 use wifi_core::edit::{self, Snap, SnapKind, SnapOpts, P};
+use wifi_core::rooms::{self as core_rooms, Fix, Reason, RoomStat};
 use wifi_core::{
     calibrate, coverage, score, suggest_placement, Ap, Band, Coverage, Material, Measurement, Plan, Wall, MAX_GRID,
 };
@@ -184,6 +187,45 @@ const STRINGS: &[(&str, &str, &str)] = &[
     ("legend_sinr", "SINR (dB)", "SINR (dB)"),
     ("legend_ends", "dead zone → excellent", "음영 → 매우 좋음"),
     ("fps", " · {f} fps", " · {f} fps"),
+    ("v_title", "Whole home", "집 전체"),
+    ("v_fix", "Fix", "추천"),
+    ("v_apply", "Apply fix", "수정 적용"),
+    ("pin", "Pin this setup as A", "이 구성 A로 고정"),
+    ("unpin", "Unpin A", "A 고정 해제"),
+    ("csv", "Export CSV", "CSV 내보내기"),
+    ("presets", "Presets", "프리셋"),
+    ("start_presets", "Presets: will it stream?", "프리셋: 방마다 잘 될까?"),
+    ("tab_parts", "Parts", "부품"),
+    ("tab_calc", "Calculator", "계산기"),
+    ("tab_graph", "Graph", "그래프"),
+    ("tab_compare", "Compare", "비교"),
+    ("pal_hint", "Click a part to place it in a sensible free spot, or drag it onto the floor to place it exactly (snaps to a 0.5 m grid).", "부품을 클릭하면 알맞은 빈자리에 놓이고, 바닥으로 끌어다 놓으면 그 자리에 정확히 놓여요 (0.5 m 격자)."),
+    ("pal_router", "Router", "공유기"),
+    ("pal_router_note", "Typical TX power per class (approx.). With a router already placed, a click swaps its class.", "등급별 일반적인 송신 출력 (대략값). 공유기가 이미 있으면 클릭으로 그 공유기의 등급을 바꿉니다."),
+    ("pal_mesh", "Mesh node", "메시 노드"),
+    ("pal_mesh_chip", "Mesh node", "메시 노드"),
+    ("pal_walls", "Wall material", "벽 재질"),
+    ("pal_rooms", "Room label", "방 라벨"),
+    ("room_list", "Rooms", "방 목록"),
+    ("room_rename", "Room name:", "방 이름:"),
+    ("room_name", "Room name", "방 이름"),
+    ("room_none", "No room labels yet: add one from the palette above.", "방 라벨이 없어요. 위 팔레트에서 추가하세요."),
+    ("graph_title", "Median signal per room", "방별 신호 중앙값"),
+    ("graph_stats", "Coverage", "커버리지"),
+    ("graph_cov", "Median <b>{m} dBm</b> · below -70 dBm: <b>{p}%</b> of the plan · {a} AP · computed in {ms} ms", "중앙값 <b>{m} dBm</b> · -70 dBm 미만 면적 <b>{p}%</b> · AP {a}개 · 계산 {ms} ms"),
+    ("cmp_hint", "Pin the current setup as A, change something, then compare room by room.", "지금 구성을 A로 고정하고 바꿔 본 뒤 방마다 비교하세요."),
+    ("cmp_empty", "Nothing pinned yet: press \"Pin this setup as A\".", "아직 고정한 구성이 없어요. '이 구성 A로 고정'을 누르세요."),
+    ("cmp_now", "Now", "현재"),
+    ("cmp_room", "Room", "방"),
+    ("pinned", "Pinned as A: its routers show as grey ghosts. See the Compare tab.", "A로 고정했어요. A의 공유기 위치가 회색 고스트로 보이고, 비교 탭에서 방마다 비교할 수 있어요."),
+    ("v_norooms", "No rooms yet", "방 라벨 없음"),
+    ("v_meta", "{a} AP · {r} rooms", "AP {a}개 · 방 {r}개"),
+    ("v_fix_wait", "Looking for a fix…", "고칠 방법을 찾는 중…"),
+    ("v_fix_good", "Nothing to fix: keep it as it is.", "지금 그대로 좋아요"),
+    ("v_fix_router", "Add a router from the Parts tab.", "부품 탭에서 공유기를 추가하세요"),
+    ("v_fix_rooms", "Add room labels from the Parts tab.", "부품 탭에서 방 라벨을 추가하세요"),
+    ("v_fix_none", "No single change helps much here.", "한 번에 크게 좋아지는 방법을 찾지 못했어요"),
+    ("fix_applied", "Applied: {f}", "적용했어요: {f}"),
 ];
 
 
@@ -334,6 +376,18 @@ struct App {
     dirty_cov: bool,
     last_t: f64,
     fps: (u32, f64, f64),
+    // per-room verdict
+    stats: Vec<RoomStat>,
+    reason: Reason,
+    pulses: Vec<Pulse>,
+    fix: Option<Fix>,
+    fix_dirty: bool,
+    fix_at: f64,
+    pinned: Option<Pinned>,
+    room_drag: Option<RoomDrag>,
+    pal: Option<PalDrag>,
+    sheet: Option<SheetDrag>,
+    reduced: bool,
 }
 
 /// Walk-mode state. Sensor samples are consumed as they arrive and never stored.
@@ -462,6 +516,8 @@ impl App {
         if matches!(self.drag3, Some(Drag3::Walls { .. })) {
             self.drag3 = None;
         }
+        self.room_drag = None;
+        self.fix = None;
         self.render_drawbar();
         self.render_wallpanel();
         self.sync_inputs();
@@ -529,6 +585,7 @@ impl App {
         let t0 = now();
         self.cov = coverage(&self.plan);
         self.ms = now() - t0;
+        self.update_rooms();
         self.paint_heat();
         if !self.dragging() {
             self.save();
@@ -605,8 +662,14 @@ impl App {
         self.scale = (w * dpr / self.plan.width as f64).max(0.5);
         self.canvas.set_width((self.plan.width as f64 * self.scale).round() as u32);
         self.canvas.set_height((self.plan.height as f64 * self.scale).round() as u32);
-        self.canvas3d.set_width((sw * dpr).round() as u32);
-        self.canvas3d.set_height((sh * dpr).round() as u32);
+        // the 3D canvas leaves the desktop settings column free (CSS); hidden in 2D
+        let r3 = self.canvas3d.get_bounding_client_rect();
+        let (cw, ch) = if r3.width() > 1.0 { (r3.width(), r3.height()) } else { (sw, sh) };
+        self.canvas3d.set_width((cw * dpr).round().max(1.0) as u32);
+        self.canvas3d.set_height((ch * dpr).round().max(1.0) as u32);
+        if let Some(sc) = &mut self.scene {
+            sc.aspect = (cw / ch.max(1.0)) as f32;
+        }
         self.render();
     }
 
@@ -726,6 +789,12 @@ impl App {
         if let Some(wl) = self.hover_wall.filter(|i| !self.sel_walls.contains(i)).and_then(|i| self.plan.walls.get(i)) {
             c.set_stroke_style_str("rgba(255,255,255,0.22)");
             c.set_line_width(thick(wl.material) + lw(7.0));
+            line((wl.x1, wl.y1), (wl.x2, wl.y2));
+        }
+        // walls on the path to the worst room glow red
+        for wl in self.reason.culprits.iter().filter_map(|&i| self.plan.walls.get(i)) {
+            c.set_stroke_style_str("rgba(255,70,60,0.55)");
+            c.set_line_width(thick(wl.material) + lw(11.0));
             line((wl.x1, wl.y1), (wl.x2, wl.y2));
         }
         for wl in &self.plan.walls {
@@ -926,6 +995,13 @@ impl App {
             pill(&format!("{:.0} dBm", m.dbm), m.x, m.y - lw(20.0), "#ffffff", "rgba(124,92,255,0.92)");
         }
 
+        // pinned setup A: its routers as grey dashed ghosts
+        for g in self.ghosts() {
+            let _ = c.set_line_dash(&js_sys::Array::of2(&lw(4.0).into(), &lw(3.0).into()));
+            ring(g, lw(13.0), Some("rgba(200,205,214,0.18)"), "rgba(220,225,232,0.8)");
+            let _ = c.set_line_dash(&js_sys::Array::new());
+            pill("A", g.0, g.1, "#e6ebf2", "rgba(15,21,34,0.7)");
+        }
         for (i, a) in self.plan.aps.iter().enumerate() {
             let sel = self.selected == Some(i);
             // glow
@@ -966,6 +1042,7 @@ impl App {
             let _ = c.arc(p.0, p.1, lw(6.0), 0.0, tau);
             c.stroke();
         }
+        self.place_chips();
     }
 
     fn render_readout(&self) {
@@ -1127,7 +1204,14 @@ impl App {
         self.render_walk();
         self.render_readout();
         self.render_drawbar();
+        self.render_palette();
+        self.render_verdict();
+        self.render_room_chips();
+        self.render_room_list();
+        self.render_graph();
+        self.render_compare();
     }
+
 
     fn render_status(&self) {
         let p = &self.plan;
@@ -1275,6 +1359,16 @@ impl App {
                 self.render();
             }
             return;
+        }
+        // an AP under the pointer is always dragged (except with the eraser)
+        if matches!(self.tool, Tool::Room | Tool::Wall | Tool::Measure) && self.poly.is_none() {
+            if let Some(i) = self.hit_ap(raw) {
+                self.snapshot();
+                self.drag = Some(Drag::Ap { idx: i, moved: false });
+                self.selected = Some(i);
+                self.sync_inputs();
+                return self.render();
+            }
         }
         match self.tool {
             Tool::Select => self.select_down(raw, shift, alt),
@@ -2076,10 +2170,12 @@ impl App {
         if MSG_UNTIL.with(|c| c.get()) < t {
             let _ = el::<Element>("msg").class_list().remove_1("show");
         }
+        self.maybe_compute_fix(t);
         if !self.mode3d {
             return;
         }
         let (w, h) = (self.canvas3d.width() as i32, self.canvas3d.height() as i32);
+        let ghosts = self.ghosts();
         let Some(sc) = &mut self.scene else { return };
         if sc.mode == CamMode::Walk && self.keys != 0 {
             let k = |b: u8| if self.keys & b != 0 { 1.0 } else { 0.0 };
@@ -2102,8 +2198,13 @@ impl App {
             has_field: !self.plan.aps.is_empty(),
             iso: self.contours_on,
             rays: self.rays_on,
+            culprits: &self.reason.culprits,
+            pulses: &self.pulses,
+            ghosts: &ghosts,
+            reduced: self.reduced,
         };
         sc.draw(&frame, w, h, dt);
+        self.place_chips();
         self.fps.0 += 1;
         if t - self.fps.1 > 500.0 {
             self.fps.2 = self.fps.0 as f64 * 1000.0 / (t - self.fps.1);
@@ -2191,6 +2292,15 @@ impl App {
             Ok(p) => self.set_plan(p),
             Err(e) => self.msg(&format!("{}{e}", self.tr("bad_plan"))),
         }
+    }
+
+    fn load_preset(&mut self, i: usize) {
+        let Some(p) = core_rooms::presets().into_iter().nth(i) else { return };
+        self.close_start();
+        self.set_plan(p);
+        self.selected = Some(0);
+        self.set_tool(Tool::Select);
+        self.msg(&self.plan.name.clone());
     }
 
     fn load_hash(&mut self) -> bool {
@@ -2472,7 +2582,13 @@ fn key_bit(k: &str) -> u8 {
 fn main() {
     let canvas: HtmlCanvasElement = el("plan");
     let heat: HtmlCanvasElement = doc().create_element("canvas").unwrap().dyn_into().unwrap();
-    let ko = win().navigator().language().unwrap_or_default().to_lowercase().starts_with("ko");
+    // Korean first; the language button switches to English
+    let ko = true;
+    let reduced = win()
+        .match_media("(prefers-reduced-motion: reduce)")
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.matches());
     let plan = Plan::new(120, 90, 0.1);
     let app = App {
         cov: coverage(&plan),
@@ -2524,6 +2640,17 @@ fn main() {
         dirty_cov: false,
         last_t: 0.0,
         fps: (0, 0.0, 0.0),
+        stats: Vec::new(),
+        reason: core_rooms::reason(&Plan::new(1, 1, 0.1), &[]),
+        pulses: Vec::new(),
+        fix: None,
+        fix_dirty: false,
+        fix_at: 0.0,
+        pinned: None,
+        room_drag: None,
+        pal: None,
+        sheet: None,
+        reduced,
     };
     let app: Shared = Rc::new(RefCell::new(app));
 
@@ -2534,22 +2661,20 @@ fn main() {
         }
         a.apply_lang();
         // first run = no shared link and nothing (or only an untouched empty plan) saved:
-        // the Start card over an empty 12 × 9 m plan
-        let mut first_run = false;
+        // a preset apartment with its per-room verdict (the Start card stays one click away)
         if !a.load_hash() {
             let saved = storage().and_then(|s| s.get_item(STORE_KEY).ok().flatten());
             match saved.and_then(|s| Plan::from_json(&s).ok()).filter(|p| !p.walls.is_empty() || !p.aps.is_empty()) {
                 Some(p) => a.plan = p,
-                None => first_run = true,
+                None => a.plan = core_rooms::presets().swap_remove(1),
             }
             a.after_plan_swap();
         }
         a.undo.clear();
-        let tool = if a.plan.walls.is_empty() { Tool::Room } else { Tool::Ap };
+        let tool = if a.plan.walls.is_empty() { Tool::Room } else { Tool::Select };
         a.set_tool(tool);
-        if first_run {
-            a.open_start();
-        }
+        // the 3D home is the hero (falls back to 2D without WebGL2)
+        a.set_mode3d(true);
     }
 
     // 2D canvas pointer input (mouse, pen and touch)
@@ -2737,11 +2862,154 @@ fn main() {
     on_id("cam-persp", "click", &app, |a, _| a.set_cam(CamMode::Perspective));
     on_id("cam-top", "click", &app, |a, _| a.set_cam(CamMode::Top));
     on_id("cam-walk", "click", &app, |a, _| a.set_cam(CamMode::Walk));
-    for id in ["panel-toggle", "sheet-handle"] {
-        on_id(id, "click", &app, |a, _| {
-            body_class("panel-open", !has_body_class("panel-open"));
-            a.resize();
+    on_id("panel-toggle", "click", &app, |a, _| {
+        body_class("panel-open", !has_body_class("panel-open"));
+        a.resize();
+    });
+    // phone bottom sheet: drag the handle (a tap toggles)
+    on_id("sheet-handle", "pointerdown", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        e.prevent_default();
+        let _ = el::<Element>("sheet-handle").set_pointer_capture(e.pointer_id());
+        a.sheet = Some(rooms_ui::sheet_down(e.client_y() as f64));
+    });
+    on_id("sheet-handle", "pointermove", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        if let Some(d) = &mut a.sheet {
+            rooms_ui::sheet_move(d, e.client_y() as f64);
+        }
+    });
+    for ev in ["pointerup", "pointercancel"] {
+        on_id("sheet-handle", ev, &app, |a, e| {
+            let e: PointerEvent = e.unchecked_into();
+            if let Some(d) = a.sheet.take() {
+                rooms_ui::sheet_up(d, e.client_y() as f64);
+                a.resize();
+            }
         });
+    }
+    on_id("tabs", "click", &app, |a, e| {
+        let tab = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-tab]").ok().flatten());
+        if let Some(t) = tab.and_then(|t| t.get_attribute("data-tab")) {
+            a.set_tab(&t);
+            if a.mobile() && !has_body_class("panel-open") {
+                body_class("panel-open", true);
+                a.resize();
+            }
+        }
+    });
+
+    // verdict card, compare
+    on_id("v-apply", "click", &app, |a, _| a.apply_fix());
+    for id in ["v-pin", "pin"] {
+        on_id(id, "click", &app, |a, _| {
+            a.pin();
+            a.render();
+        });
+    }
+    on_id("unpin", "click", &app, |a, _| {
+        a.pinned = None;
+        a.render_compare();
+        a.render();
+    });
+    on_id("csv", "click", &app, |a, _| a.export_csv());
+
+    // presets (parts tab and start card)
+    for id in ["preset-list", "start-presets"] {
+        on_id(id, "click", &app, |a, e| {
+            let b = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-preset]").ok().flatten());
+            if let Some(i) = b.and_then(|b| b.get_attribute("data-preset")).and_then(|v| v.parse::<usize>().ok()) {
+                a.load_preset(i);
+            }
+        });
+    }
+
+    // parts palette: click = auto-place, drag = ghost snapped to the floor grid, drop = place
+    on_id("panel-scroll", "pointerdown", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        let chip = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-part]").ok().flatten());
+        let Some(chip) = chip else { return };
+        let Some(part) = chip.get_attribute("data-part").and_then(|v| Part::parse(&v)) else { return };
+        e.prevent_default();
+        let _ = chip.set_pointer_capture(e.pointer_id());
+        a.pal_down(part, e.client_x() as f64, e.client_y() as f64);
+    });
+    on_id("panel-scroll", "pointermove", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        if a.pal.is_some() {
+            a.pal_move(e.client_x() as f64, e.client_y() as f64);
+        }
+    });
+    on_id("panel-scroll", "pointerup", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        if a.pal.is_some() {
+            a.pal_move(e.client_x() as f64, e.client_y() as f64);
+            a.pal_up();
+        }
+    });
+    on_id("panel-scroll", "pointercancel", &app, |a, _| {
+        a.pal = None;
+        let _ = el::<Element>("ghost").class_list().remove_1("show");
+    });
+
+    // room list: rename / delete
+    on_id("room-list", "change", &app, |a, e| {
+        let Some(inp) = e.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()) else { return };
+        if let Some(i) = inp.get_attribute("data-room").and_then(|v| v.parse::<usize>().ok()) {
+            a.rename_room(i, &inp.value());
+        }
+    });
+    on_id("room-list", "click", &app, |a, e| {
+        let b = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-del]").ok().flatten());
+        if let Some(i) = b.and_then(|b| b.get_attribute("data-del")).and_then(|v| v.parse::<usize>().ok()) {
+            a.delete_room(i);
+        }
+    });
+
+    // room label chips: drag to move (2D and 3D), double-click to rename, eraser deletes
+    on_id("chips", "pointerdown", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        let chip = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-room]").ok().flatten());
+        let Some(chip) = chip else { return };
+        let Some(i) = chip.get_attribute("data-room").and_then(|v| v.parse::<usize>().ok()) else { return };
+        e.prevent_default();
+        e.stop_propagation();
+        blur_active();
+        let _ = chip.set_pointer_capture(e.pointer_id());
+        a.chip_down(i, e.client_x() as f64, e.client_y() as f64);
+    });
+    on_id("chips", "pointermove", &app, |a, e| {
+        let e: PointerEvent = e.unchecked_into();
+        if a.room_drag.is_some() {
+            a.chip_move(e.client_x() as f64, e.client_y() as f64);
+        }
+    });
+    for ev in ["pointerup", "pointercancel"] {
+        on_id("chips", ev, &app, |a, _| {
+            if a.room_drag.is_some() {
+                a.chip_up();
+            }
+        });
+    }
+    on_id("chips", "dblclick", &app, |a, e| {
+        let chip = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|t| t.closest("[data-room]").ok().flatten());
+        if let Some(i) = chip.and_then(|c| c.get_attribute("data-room")).and_then(|v| v.parse::<usize>().ok()) {
+            a.rename_prompt(i);
+        }
+    });
+
+    // verification hook: screen coordinates for named gestures in the current view
+    {
+        let a = app.clone();
+        let probe = Closure::<dyn Fn(JsValue) -> JsValue>::new(move |name: JsValue| {
+            let Some(name) = name.as_string() else { return JsValue::NULL };
+            match a.try_borrow() {
+                Ok(app) => rooms_ui::probe_value(app.probe(&name)),
+                Err(_) => JsValue::NULL,
+            }
+        });
+        let _ = js_sys::Reflect::set(&win(), &"__wifi_sim_probe".into(), probe.as_ref());
+        probe.forget();
     }
     on_id("hint-close", "click", &app, |_, _| {
         el::<Element>("hint").class_list().remove_1("show").unwrap();
@@ -2769,7 +3037,11 @@ fn main() {
             }
             "apartment" => a.load_str(APARTMENT),
             "office" => a.load_str(OFFICE),
-            _ => {}
+            v => {
+                if let Some(i) = v.strip_prefix("preset:").and_then(|i| i.parse::<usize>().ok()) {
+                    a.load_preset(i);
+                }
+            }
         }
         sel.set_value("");
     });
@@ -2938,7 +3210,7 @@ mod tests {
     use super::*;
 
     const HTML: &str = include_str!("../../../index.html");
-    const SRC: &str = include_str!("main.rs");
+    const SRC: &str = concat!(include_str!("main.rs"), include_str!("rooms_ui.rs"));
 
     fn attr_values<'a>(src: &'a str, attr: &str) -> Vec<&'a str> {
         let pat = format!("{attr}=\"");

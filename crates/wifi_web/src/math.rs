@@ -48,7 +48,7 @@ pub fn invert(m: &M4) -> Option<M4> {
         let e = |i: usize, j: usize| m[cs[j] * 4 + rs[i]];
         let d = e(0, 0) * (e(1, 1) * e(2, 2) - e(1, 2) * e(2, 1)) - e(0, 1) * (e(1, 0) * e(2, 2) - e(1, 2) * e(2, 0))
             + e(0, 2) * (e(1, 0) * e(2, 1) - e(1, 1) * e(2, 0));
-        if (r + c) % 2 == 0 { d } else { -d }
+        if (r + c).is_multiple_of(2) { d } else { -d }
     };
     let det: f32 = (0..4).map(|c| m[c * 4] * cof(0, c)).sum();
     // inverse[r][c] = cof(c, r) / det; stored column-major at c * 4 + r.
@@ -59,6 +59,12 @@ pub fn transform(m: &M4, p: V) -> V {
     let r = |i: usize| m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
     let w = r(3);
     [r(0) / w, r(1) / w, r(2) / w]
+}
+/// Point → NDC (x, y), `None` behind the camera.
+pub fn project(m: &M4, p: V) -> Option<(f32, f32)> {
+    let r = |i: usize| m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
+    let w = r(3);
+    (w > 1e-4).then(|| (r(0) / w, r(1) / w))
 }
 pub fn translate(t: V) -> M4 {
     basis([1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [1.; 3], t)

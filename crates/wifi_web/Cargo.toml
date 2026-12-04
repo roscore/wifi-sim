@@ -20,5 +20,5 @@ features = [
   "Clipboard", "DomTokenList", "DeviceMotionEvent", "DeviceAcceleration", "DeviceOrientationEvent",
   "WheelEvent", "CanvasGradient", "TextMetrics", "console", "WebGl2RenderingContext", "WebGlBuffer",
   "WebGlProgram", "WebGlShader", "WebGlTexture", "WebGlUniformLocation", "WebGlVertexArrayObject",
-  "WebGlContextAttributes",
+  "WebGlContextAttributes", "HtmlCollection", "MediaQueryList",
 ]

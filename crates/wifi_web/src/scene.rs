@@ -7,6 +7,10 @@ use web_sys::{HtmlCanvasElement, WebGlTexture};
 use wifi_core::{Material, Plan, Wall};
 
 pub const WALL_H: f32 = 2.4;
+/// Height of the floating room label chips (m).
+pub const CHIP_H: f32 = 2.0;
+/// Height the signal pulses travel at (m).
+const PULSE_H: f32 = 1.0;
 /// Height of the AP device body above the floor (m).
 pub const AP_H: f32 = 1.15;
 const ACCENT: V = [0.30, 0.78, 1.0];
@@ -30,6 +34,12 @@ pub struct Scene {
     field: Option<WebGlTexture>,
     lut: WebGlTexture,
     rays: Option<Mesh>,
+    culprit: Option<Mesh>,
+    culprit_key: Option<(Vec<Wall>, u64, Vec<usize>)>,
+    /// A frame has been drawn: `vp` / `inv_vp` are valid.
+    pub drawn: bool,
+    /// Viewport width / height, for framing the presets.
+    pub aspect: f32,
     pub orbit: OrbitCam,
     pub fps: Fps,
     pub mode: CamMode,
@@ -52,6 +62,51 @@ pub struct Frame<'a> {
     pub has_field: bool,
     pub iso: bool,
     pub rays: bool,
+    /// Walls on the path to the worst room (glow red).
+    pub culprits: &'a [usize],
+    /// Signal pulses AP → room.
+    pub pulses: &'a [Pulse],
+    /// Pinned setup A's AP positions (translucent grey ghosts).
+    pub ghosts: &'a [(f64, f64)],
+    /// prefers-reduced-motion: everything static.
+    pub reduced: bool,
+}
+
+/// One AP → room signal path for the pulse animation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pulse {
+    pub from: (f64, f64),
+    pub to: (f64, f64),
+    /// Fraction of the path the pulses reach (1 = the room; less = stopped at a heavy wall).
+    pub stop: f32,
+    /// 2 = 4K (steady green), 1 = video call (stuttering amber), 0 = drops (red flash at `stop`).
+    pub level: u8,
+}
+
+pub const PULSE_COLORS: [V; 3] = [[1.0, 0.33, 0.33], [1.0, 0.72, 0.2], [0.3, 0.92, 0.55]];
+
+/// Position (fraction along the path) and alpha of pulse `k` of 3 at time `t` (s).
+pub fn pulse_state(p: &Pulse, k: usize, t: f64, reduced: bool) -> (f32, f32) {
+    let off = k as f64 / 3.0;
+    if reduced {
+        let f = ((off + 1.0 / 6.0) as f32) * p.stop.min(1.0);
+        return (f, 0.9);
+    }
+    match p.level {
+        2 => (((t * 0.45 + off).fract()) as f32, 0.95),
+        1 => {
+            // stop-and-go: each beat moves a little, then pauses
+            let u = t * 1.4;
+            let ease = (u.fract() / 0.45).min(1.0);
+            let s = u.floor() + ease * ease * (3.0 - 2.0 * ease);
+            (((s * 0.16 + off).fract()) as f32, 0.9)
+        }
+        _ => {
+            let ph = (t * 0.5 + off).fract() as f32;
+            let f = (ph / 0.75).min(1.0) * p.stop;
+            (f, if ph > 0.75 { 0.0 } else { 0.95 })
+        }
+    }
 }
 
 /// Appends an oriented box (cube scaled by `size` along the basis `x, y, z`, centred at `c`).
@@ -133,6 +188,10 @@ impl Scene {
             field: None,
             lut,
             rays: None,
+            culprit: None,
+            culprit_key: None,
+            drawn: false,
+            aspect: 1.6,
             orbit: OrbitCam::new(o),
             fps: Fps { pos: [1.0, Fps::EYE, 1.0], yaw: 0.0, pitch: 0.0 },
             mode: CamMode::Perspective,
@@ -152,10 +211,13 @@ impl Scene {
         let (w, d) = Self::extent(plan);
         let target = [w / 2.0, 0.0, d / 2.0];
         let size = w.max(d);
+        // narrow (portrait) viewports need the camera further back to fit the plan's width
+        let fit = (1.25 / self.aspect.max(0.2)).clamp(1.0, 3.0);
+        let pitch = if self.aspect < 0.9 { 1.0 } else { 0.8 };
         self.mode = mode;
         match mode {
-            CamMode::Perspective => self.orbit.set_goal(Orbit { target, yaw: 0.45, pitch: 0.8, dist: size * 1.15 }),
-            CamMode::Top => self.orbit.set_goal(Orbit { target, yaw: 0.0, pitch: math::PITCH_MAX, dist: size * 1.2 }),
+            CamMode::Perspective => self.orbit.set_goal(Orbit { target, yaw: 0.45, pitch, dist: size * 1.15 * fit }),
+            CamMode::Top => self.orbit.set_goal(Orbit { target, yaw: 0.0, pitch: math::PITCH_MAX, dist: size * 1.2 * fit }),
             CamMode::Walk => {
                 // stand a metre from the first AP toward the middle, looking at the middle
                 let ap = plan.aps.first().map(|a| view::cell_to_world(plan, a.x, a.y, 0.0)).unwrap_or(target);
@@ -191,6 +253,24 @@ impl Scene {
         self.opaque = (!o.pos.is_empty()).then(|| self.r.mesh(&o)).flatten();
         self.glass = (!g.pos.is_empty()).then(|| self.r.mesh(&g)).flatten();
         self.built = Some((plan.walls.clone(), bits(plan), sel.to_vec()));
+    }
+
+    fn sync_culprits(&mut self, plan: &Plan, culprits: &[usize]) {
+        if self.culprit_key.as_ref().is_some_and(|(w, b, c)| *w == plan.walls && *b == bits(plan) && c == culprits) {
+            return;
+        }
+        if let Some(m) = self.culprit.take() {
+            self.r.free(m);
+        }
+        let mut g = Geo::default();
+        for w in culprits.iter().filter_map(|&i| plan.walls.get(i)) {
+            let t = view::material_style(w.material).1 as f32;
+            let a = view::cell_to_world(plan, w.x1, w.y1, -0.01);
+            let b = view::cell_to_world(plan, w.x2, w.y2, -0.01);
+            push_beam(&mut g, a, b, t + 0.07, wall_height(w.material) + 0.06, [1.0, 0.25, 0.22]);
+        }
+        self.culprit = (!g.pos.is_empty()).then(|| self.r.mesh(&g)).flatten();
+        self.culprit_key = Some((plan.walls.clone(), bits(plan), culprits.to_vec()));
     }
 
     /// AP index under the screen ray (device body or its floor footprint).
@@ -246,6 +326,7 @@ impl Scene {
     pub fn draw(&mut self, f: &Frame, w: i32, h: i32, dt: f32) -> bool {
         let plan = f.plan;
         self.sync_walls(plan, f.sel_walls);
+        self.sync_culprits(plan, f.culprits);
         let moving = if self.mode == CamMode::Walk { false } else { self.orbit.step(dt) };
         let aspect = w as f32 / h.max(1) as f32;
         let (view, eye) = match self.mode {
@@ -260,6 +341,7 @@ impl Scene {
         self.vp = math::mul(&proj, &view);
         self.inv_vp = math::invert(&self.vp).unwrap_or(math::IDENTITY);
         self.eye = eye;
+        self.drawn = true;
         let r = &self.r;
         r.begin(&view, &proj, eye, [0, 0, w, h]);
 
@@ -345,14 +427,62 @@ impl Scene {
             r.draw(m, &math::IDENTITY, p);
         }
 
-        // translucent last: glass, rings, cursor marker
+        // signal pulses AP → room: steady (4K), stuttering (video call), stopped at a wall (drops)
+        let anim_t = if f.reduced { 0.0 } else { f.time };
+        let mut guides = Geo::default();
+        for (pi, p) in f.pulses.iter().enumerate() {
+            let a = view::cell_to_world(plan, p.from.0, p.from.1, PULSE_H);
+            let b = view::cell_to_world(plan, p.to.0, p.to.1, PULSE_H);
+            let col = PULSE_COLORS[p.level.min(2) as usize];
+            let lerp = |t: f32| math::add(a, math::scale(math::sub(b, a), t));
+            // faint guide line up to where the signal gets
+            push_beam(&mut guides, lerp(0.0), lerp(p.stop.clamp(0.0, 1.0)), 0.012, 0.012, col);
+            for k in 0..3 {
+                let (fr, alpha) = pulse_state(p, k, f.time + pi as f64 * 0.37, f.reduced);
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let m = math::basis(id[0], id[1], id[2], [0.11; 3], lerp(fr));
+                let mut paint = Paint::flat([col[0], col[1], col[2], alpha]);
+                paint.glow = 0.35;
+                r.draw(&self.sphere, &m, paint);
+            }
+            if p.level == 0 {
+                // red flash where the signal dies
+                let ph = if f.reduced { 0.5 } else { ((f.time * 0.5 + pi as f64 * 0.37).fract() as f32 - 0.75).max(0.0) / 0.25 };
+                let s = 0.18 + ph * 0.45;
+                let alpha = if f.reduced { 0.55 } else { (1.0 - ph) * 0.8 * (ph > 0.0) as u8 as f32 };
+                let m = math::basis(id[0], id[1], id[2], [s; 3], lerp(p.stop));
+                r.draw(&self.sphere, &m, Paint::flat([1.0, 0.25, 0.22, alpha]));
+            }
+        }
+
+        if let Some(m) = (!guides.pos.is_empty()).then(|| r.mesh(&guides)).flatten() {
+            r.draw(&m, &math::IDENTITY, Paint::flat([1.0, 1.0, 1.0, 0.35]));
+            r.free(m);
+        }
+
+        // translucent last: glass, culprit glow, ghosts of setup A, rings, cursor marker
         if let Some(m) = &self.glass {
             r.draw(m, &math::IDENTITY, Paint::lit([1.0, 1.0, 1.0, 0.32]));
+        }
+        if let Some(m) = &self.culprit {
+            let a = 0.32 + 0.14 * (anim_t * 3.0).sin() as f32;
+            let mut p = Paint::flat([1.0, 0.22, 0.2, a]);
+            p.glow = 0.25;
+            r.draw(m, &math::IDENTITY, p);
+        }
+        for g in f.ghosts {
+            let p = view::cell_to_world(plan, g.0, g.1, 0.0);
+            let body = math::basis(id[0], id[1], id[2], [0.34, AP_H, 0.34], [p[0], AP_H / 2.0, p[2]]);
+            r.draw(&self.cyl, &body, Paint::flat([0.75, 0.78, 0.82, 0.28]));
+            let disc = math::basis(id[0], id[1], id[2], [0.5, 1.0, 0.5], [p[0], 0.025, p[2]]);
+            r.draw(&self.ring, &disc, Paint::flat([0.8, 0.82, 0.86, 0.6]));
         }
         for (i, p) in &aps {
             let sel = f.selected == Some(*i);
             for k in 0..2 {
-                let ph = ((f.time * 0.6 + k as f64 * 0.5 + *i as f64 * 0.17).fract()) as f32;
+                let ph = ((anim_t * 0.6 + k as f64 * 0.5 + *i as f64 * 0.17).fract()) as f32;
                 let s = 0.3 + ph * 2.4;
                 let a = (1.0 - ph).powf(1.5) * if sel { 0.75 } else { 0.45 };
                 let m = math::basis(id[0], id[1], id[2], [s, 1.0, s], [p[0], 0.02 + k as f32 * 0.001, p[2]]);

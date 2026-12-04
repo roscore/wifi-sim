@@ -159,7 +159,7 @@ fn ray_wall(o: P, d: (f64, f64), w: &Wall) -> Option<P> {
     let (wx, wy) = (w.x1 - o.0, w.y1 - o.1);
     let s = (wx * sy - wy * sx) / den;
     let u = (wx * d.1 - wy * d.0) / den;
-    (s >= 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u)).then(|| (o.0 + s * d.0, o.1 + s * d.1))
+    (s >= 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some((o.0 + s * d.0, o.1 + s * d.1))
 }
 
 /// Snaps a pointer position. Priority: an endpoint in the magnet radius, then a point on a wall
@@ -288,7 +288,7 @@ pub fn insert_opening(walls: &mut Vec<Wall>, i: usize, center: P, width: f64, ma
 /// the wall direction (connected walls follow).
 pub fn set_length(walls: &mut [Wall], i: usize, len: f64, eps: f64) {
     let Some(w) = walls.get(i) else { return };
-    if length(w) < 1e-9 || !(len > JOINT_EPS) {
+    if length(w) < 1e-9 || len.is_nan() || len <= JOINT_EPS {
         return;
     }
     let (a, b) = (end_pos(w, false), end_pos(w, true));

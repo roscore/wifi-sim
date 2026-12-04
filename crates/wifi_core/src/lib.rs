@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod edit;
 pub mod pdr;
+pub mod rooms;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Band {
@@ -155,6 +156,9 @@ pub struct Plan {
     pub offset_db: f64,
     #[serde(default)]
     pub measurements: Vec<Measurement>,
+    /// Named room labels for the per-room verdict ([`rooms`]). Missing in older plans.
+    #[serde(default)]
+    pub rooms: Vec<rooms::Room>,
 }
 
 fn default_exponent() -> f64 {
@@ -178,6 +182,7 @@ impl Plan {
             exponent: default_exponent(),
             offset_db: 0.0,
             measurements: Vec::new(),
+            rooms: Vec::new(),
         }
     }
 
@@ -200,14 +205,22 @@ impl Plan {
         if !(self.cell_m.is_finite() && self.cell_m > 0.001 && self.cell_m <= 10.0) {
             return Err("cell size out of range".into());
         }
-        if self.walls.len() > MAX_ITEMS || self.aps.len() > 64 || self.measurements.len() > MAX_ITEMS {
+        if self.walls.len() > MAX_ITEMS
+            || self.aps.len() > 64
+            || self.measurements.len() > MAX_ITEMS
+            || self.rooms.len() > rooms::MAX_ROOMS
+        {
             return Err("too many items".into());
         }
         let ok = fin(&[self.exponent, self.offset_db])
             && self.materials.db.iter().all(|r| fin(r))
             && self.walls.iter().all(|w| fin(&[w.x1, w.y1, w.x2, w.y2]))
             && self.aps.iter().all(|a| fin(&[a.x, a.y, a.tx_dbm, a.gain_dbi]))
-            && self.measurements.iter().all(|m| fin(&[m.x, m.y, m.dbm]));
+            && self.measurements.iter().all(|m| fin(&[m.x, m.y, m.dbm]))
+            && self.rooms.iter().all(|r| fin(&[r.x, r.y, r.w, r.h]) && r.w >= 0.0 && r.h >= 0.0);
+        if self.rooms.iter().any(|r| r.name.chars().count() > rooms::MAX_ROOM_NAME) {
+            return Err("room name too long".into());
+        }
         if ok {
             Ok(())
         } else {

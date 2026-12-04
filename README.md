@@ -1,6 +1,14 @@
 # wifi-sim — 집 Wi-Fi 커버리지 시뮬레이터 / Home Wi-Fi coverage simulator
 
-> **추정치일 뿐입니다.** 정확도를 보장하지 않습니다. / **Estimate only.** No accuracy claims.
+![프리셋 전환과 공유기 드래그 데모 / Demo: switching presets and dragging the router](docs/demo.gif)
+
+![3D 장면: 방별 판정 칩과 집 전체 판정 카드 / 3D scene with per-room verdict chips and the whole-home card](docs/scene.png)
+
+> **대략적인 추정치예요.** 단순한 경로 손실 모델로 계산한 값이라, 실제 집에서는 가구, 주변 간섭,
+> 기기 안테나에 따라 결과가 달라집니다. 현장 실측(사이트 서베이)을 대신할 수 없어요.
+>
+> **This is a rough estimate** from a simple path-loss model. Real homes vary with furniture,
+> interference and device antennas. It is not a substitute for an on-site survey.
 
 **▶ 바로 써 보기 / Try it now: https://roscore.github.io/wifi-sim/**  
 설치 없이 브라우저에서 바로 실행돼요. 휴대폰에서도 열 수 있어요. / Runs in the browser, no install, works on phones.
@@ -17,6 +25,45 @@
 브라우저 안에서만** 이루어집니다. 서버, 분석 도구, 추적기, 외부 CDN/폰트가 없으며 실행 중
 네트워크 요청을 하지 않습니다 (Content-Security-Policy로도 막혀 있습니다).
 
+### 방별 판정 (먼저 보이는 화면)
+처음 열면 **3D 화면**에 예제 아파트(`30평 아파트 · 현관 구석 공유기`)가 뜨고, 방마다 판정 칩이 떠 있어요.
+- **방**: 이름이 붙은 점(또는 사각형)입니다. 추가(부품 탭의 방 이름 칩 클릭 또는 드래그), 이름 바꾸기(칩
+  더블클릭 또는 방 목록), 이동(2D·3D에서 칩 드래그), 삭제(방 목록의 ×)를 할 수 있고 모두 실행 취소됩니다.
+  사각형이 없으면 라벨 주변 반경 1 m 원을 그 방으로 봅니다.
+- **판정**: 방 안 격자 칸의 신호(RSSI)와 SINR의 **중앙값**으로 정합니다.
+
+  | 판정 | 조건 |
+  |---|---|
+  | `4K 스트리밍 됨` | RSSI ≥ -67 dBm 그리고 SINR ≥ 20 dB |
+  | `화상회의 정도` | RSSI ≥ -75 dBm 그리고 SINR ≥ 10 dB |
+  | `끊김` | 그 밖 |
+
+- **집 전체 판정 카드**(왼쪽 위): 가장 나쁜 방의 판정, 기호 없는 쉬운 이유 한 줄(예: "안방까지 콘크리트
+  벽 2장을 지나 신호가 약해요"), 고칠 방법 한 가지, **수정 적용** 버튼. 원인이 된 벽은 빨갛게 빛납니다.
+  고칠 방법은 편집이 멈춘 뒤에만 찾고(드래그 중에는 찾지 않음) 세 가지 후보를 실제 모델로 비교합니다:
+  공유기 옮기기, 빈 채널의 메시 노드 추가(기존 AP에서 -70 dBm 이상 받는 자리), 2.4 GHz로 바꾸기.
+  결과가 같으면 옮기기 → 대역 변경 → 메시 순서로 고릅니다.
+- **3D 효과**: 판정 색과 아이콘이 있는 방 칩, 공유기에서 각 방으로 가는 신호 펄스(벽에 막히는 지점은
+  빨갛게 번쩍), 공유기를 끄는 동안 실시간 재계산. 동작 줄이기 설정을 켜면 펄스와 고리가 멈춘 그림으로 바뀝니다.
+- **오른쪽 패널 탭**(휴대폰에서는 끌어올리는 아래 시트):
+  - **부품**: 공유기(Wi-Fi 5/6/6E/7), 메시 노드, 벽 재질, 방 이름 칩. 클릭하면 알맞은 자리에 자동으로
+    놓이고, 끌면 격자에 붙는 고스트가 보입니다. 방 목록과 프리셋 4개도 여기 있습니다.
+  - **계산기**: 기존 설정 카드 전부(AP, 재질, 보기, 평면도, 걷기 모드). 기본으로 펼쳐져 있어요.
+  - **그래프**: 방별 중앙값 막대(-67 / -75 dBm 기준선)와 표.
+  - **비교**: **이 구성 A로 고정**을 누르면 지금 구성이 A가 되고, 이후 바뀐 구성(B)과 방별로 판정·dBm
+    차이를 보여 줍니다. A의 공유기 위치는 회색 고스트로 남고, CSV로 내보낼 수 있습니다.
+- **프리셋**(각각 테스트로 판정을 확인합니다):
+  - `원룸 · 공유기 1대 (4K 스트리밍 됨)`
+  - `30평 아파트 · 현관 구석 공유기 (끊김)`
+  - `30평 아파트 · 거실 가운데 공유기 (화상회의 정도)`
+  - `30평 아파트 · 공유기 + 메시 1대 (4K 스트리밍 됨)`
+- **대략적인 속도**: RSSI와 SINR로 2×2 MCS(80 MHz, MCS 0–9: SINR 5 dB에서 58.5 Mbps … 32 dB에서
+  780 Mbps)를 고르고, 2.4 GHz는 20 MHz 폭으로 보고 52/234배, 실제 체감은 PHY의 약 60%로 봅니다.
+  RSSI가 -82 dBm 미만이면 0 Mbps. 어디까지나 감을 잡기 위한 값입니다.
+- 평면도 JSON에는 `rooms` 배열이 추가됐고, 없으면 빈 목록으로 읽으므로 예전 파일·링크도 그대로 열립니다.
+- 자동 테스트용 훅: `window.__wifi_sim_probe("ap-move")` / `("room-move")`는 화면 좌표
+  `{from:[x,y], to:[x,y]}`(첫 AP / 첫 방 칩과 그 옆 빈 자리)를 돌려주고, 모르는 이름이면 `null`입니다.
+
 ### 화면 구성 (스크린샷 설명)
 - **2D 화면**: 어두운 앱 화면 가운데에 평면도 캔버스가 꽉 차게 놓입니다. 초록→노랑→주황→빨강→보라
   히트맵이 부드럽게 보간되어 깔리고, 범례 기준값(-50/-60/-67/-70/-80 dBm)에 흰색 등고선이 그려집니다.
@@ -24,7 +71,7 @@
   담당 AP까지의 점선과 거리(m) 라벨이, 벽을 그리는 동안에는 길이 라벨이 뜹니다.
 - **도구 막대**(왼쪽, 아이콘 + 툴팁): 선택, 방, 벽, AP, 실측, 지우개, 실행 취소/다시 실행, 모두 지우기,
   시작 카드 다시 열기.
-- **설정 패널**(오른쪽, 접기 가능한 카드): AP · 재질(색 칩 + 감쇠 표) · 보기 · 평면도 · 걷기 모드.
+- **설정 패널**(오른쪽 패널의 계산기 탭, 펼쳐진 카드): AP · 재질(색 칩 + 감쇠 표) · 보기 · 평면도 · 걷기 모드.
   휴대폰에서는 아래에서 끌어올리는 시트가 됩니다.
 - **HUD**(왼쪽 아래): 커서 위치(x, y), dBm, 담당 AP, SINR, 계산 시간(3D에서는 fps 포함).
   **범례**(오른쪽 아래): 얇은 그라데이션 막대와 눈금.
@@ -82,7 +129,7 @@
 8. **배경 이미지**: 평면도 이미지를 깔고 불투명도를 조절할 수 있습니다. 이미지는 기기 안에서만
    (object URL) 쓰이며 업로드되거나 파일/링크에 저장되지 않습니다.
 9. 실행 취소/다시 실행(Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y), 지우개, 모두 지우기. 한국어/English 전환
-   (기본값은 브라우저 언어). 작업 중인 평면도는 이 브라우저의 localStorage에만 저장됩니다.
+   (기본값은 브라우저 언어). 작업 중인 평면도는 이 브라우저 안에만 저장됩니다.
 
 예제(`examples/`)는 모두 가상의 평면입니다: 샘플 2룸 아파트, 샘플 사무실.
 
@@ -104,7 +151,7 @@
    편집 도구로 고치세요 (실행 취소 가능, 기존 AP는 지워집니다).
 
 개인정보: GPS/위치 정보는 쓰지 않으며 네트워크 요청도 없습니다. 센서 값은 메모리에서 바로 처리되고 버려지며,
-모서리/문 좌표와 결과 벽만 남습니다 (일반 평면도와 같은 localStorage/내보내기).
+모서리/문 좌표와 결과 벽만 남습니다 (일반 평면도와 같은 브라우저 내 저장/내보내기).
 
 정확도 한계: **±5–10% 정도를 예상하세요.** 벽을 따라 천천히, 일정한 보폭으로 걸을 때 가장 잘 됩니다.
 보폭 차이(뛰기, 짧은 걸음), 휴대폰을 돌리거나 흔드는 것, 철골·가전 근처의 방향 센서 교란이 오차를 키웁니다.
@@ -153,6 +200,45 @@ Wi-Fi signal (dBm) heatmap. Written in Rust, compiled to WebAssembly, and **comp
 browser**. No server, analytics, trackers, external CDNs or fonts, and no network requests at runtime
 (also enforced by a Content-Security-Policy).
 
+### Per-room verdict (the first screen)
+On first run the **3D view** opens the sample apartment (`30평 아파트 · 현관 구석 공유기`) with a verdict chip
+over every room.
+- **Rooms** are named points (optionally rectangles). Add them (click or drag a room-name chip in the
+  Parts tab), rename (double-click a chip or use the room list), move (drag a chip in 2D or 3D) and delete
+  (× in the room list); all undoable. Without a rectangle a room is a 1 m disc around its label.
+- **Verdict** from the **median** RSSI and SINR of the grid cells in the room:
+
+  | Verdict | Rule |
+  |---|---|
+  | `4K 스트리밍 됨` (4K streaming) | RSSI ≥ -67 dBm and SINR ≥ 20 dB |
+  | `화상회의 정도` (video-call grade) | RSSI ≥ -75 dBm and SINR ≥ 10 dB |
+  | `끊김` (drops) | otherwise |
+
+- **Whole-home card** (top left): the worst room's verdict, one plain reason with no symbols (e.g. "the
+  signal to the master bedroom goes through 2 concrete walls"), one fix and an **Apply fix** button; the
+  culprit walls glow red. The fix is searched only after edits settle (never mid-drag) and compares three
+  candidates with the full model: move the router, add a mesh node on a free channel (at a spot that hears
+  an existing AP at -70 dBm or better), or switch to 2.4 GHz. Ties prefer move, then band, then mesh.
+- **3D extras**: verdict-coloured chips with icons, signal pulses from the router to each room (a red flash
+  where a wall stops them), live recompute while dragging an AP. With reduced motion the pulses and rings
+  are drawn static.
+- **Right panel tabs** (a draggable bottom sheet on phones):
+  - **Parts**: routers (Wi-Fi 5/6/6E/7), mesh node, wall materials, room-name chips. Click to auto-place,
+    or drag to see a ghost that snaps to the grid. The room list and the 4 presets live here too.
+  - **Calculator**: all existing settings cards (APs, materials, view, floor plan, walk mode), open by default.
+  - **Graph**: per-room median bars with -67 / -75 dBm guide lines, plus a table.
+  - **Compare**: **Pin this setup as A** freezes the current setup; later changes (B) are compared per room
+    (verdict and dBm delta), A's routers stay as grey ghosts, and the table exports to CSV.
+- **Presets** (each one's verdict is checked by a test): `원룸 · 공유기 1대 (4K 스트리밍 됨)`,
+  `30평 아파트 · 현관 구석 공유기 (끊김)`, `30평 아파트 · 거실 가운데 공유기 (화상회의 정도)`,
+  `30평 아파트 · 공유기 + 메시 1대 (4K 스트리밍 됨)`.
+- **Approximate rate**: SINR picks a 2-stream MCS (80 MHz, MCS 0–9: 58.5 Mbps at 5 dB … 780 Mbps at
+  32 dB); 2.4 GHz is treated as 20 MHz wide (× 52/234); usable throughput ≈ 60 % of PHY; 0 Mbps below
+  -82 dBm RSSI. It is a ballpark, nothing more.
+- Plan JSON gains a `rooms` array; it defaults to empty, so older files and links still open.
+- Test hook: `window.__wifi_sim_probe("ap-move")` / `("room-move")` returns client coordinates
+  `{from:[x,y], to:[x,y]}` (first AP / first room chip and a free spot next to it); unknown names give `null`.
+
 ### What it looks like (screenshot description)
 - **2D view**: a dark app shell with the floor plan canvas as the hero. The green → yellow → orange →
   red → purple heatmap is smoothly interpolated, with white contour lines at the legend levels
@@ -161,8 +247,8 @@ browser**. No server, analytics, trackers, external CDNs or fonts, and no networ
   guide to the serving AP with a distance label; drawing a wall shows its length.
 - **Toolbar** (left, icons with tooltips): select, room, wall, AP, measure, eraser, undo / redo, clear,
   and a home button that reopens the Start card.
-- **Settings panel** (right, collapsible cards): Access points, Materials (colour chips + attenuation
-  table), View, Floor plan, Walk mode. On phones it becomes a bottom sheet.
+- **Settings panel** (Calculator tab of the right panel, cards open): Access points, Materials (colour
+  chips + attenuation table), View, Floor plan, Walk mode. On phones it becomes a bottom sheet.
 - **HUD** (bottom left): cursor x, y, dBm, best AP, SINR and compute time (plus fps in 3D).
   **Legend** (bottom right): slim gradient bar with ticks.
 - **3D view** (2D / 3D toggle at the top): the live heatmap is the floor texture (colour-mapped in the
@@ -223,7 +309,7 @@ browser**. No server, analytics, trackers, external CDNs or fonts, and no networ
 8. **Background image**: load a floor plan picture locally (object URL) with an opacity slider. It is
    never uploaded and not stored in files or links.
 9. Undo/redo (Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y), eraser, clear. Korean/English toggle (defaults to the
-   browser language). The current plan is kept only in this browser's localStorage.
+   browser language). The current plan is kept only in this browser.
 
 All examples in `examples/` are synthetic: a sample 2-room apartment and a sample office.
 
@@ -245,7 +331,7 @@ Pedestrian dead reckoning (PDR) from the phone's motion sensors (accelerometer +
    the result with the normal tools (undoable; existing APs are removed).
 
 Privacy: no GPS / Geolocation and no network requests. Sensor samples are processed in memory and
-discarded; only corner/door positions and the resulting walls are kept (same localStorage/export as the
+discarded; only corner/door positions and the resulting walls are kept (same in-browser saving / export as the
 editor).
 
 Accuracy limits: **expect ±5–10 %.** Works best walking slowly and evenly along walls. Uneven steps,

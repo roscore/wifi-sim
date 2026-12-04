@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -177,33 +177,117 @@ input[type=range]{accent-color:var(--accent);width:9rem}
 #walk-view{width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-xs);margin-top:8px;cursor:default;background:var(--bg-2)}
 #walk-status.warn{color:var(--warn)}
 
+
+/* panel tabs */
+#tabs{display:flex;gap:2px;padding:6px 6px 0;flex:none}
+#tabs button{flex:1 1 0;border:0;background:transparent;color:var(--text-dim);font-weight:650;font-size:12.5px;padding:8px 4px;border-radius:9px 9px 0 0;cursor:pointer;border-bottom:2px solid transparent;transition:color var(--t),border-color var(--t),background var(--t)}
+#tabs button:hover{color:var(--text)}
+#tabs button.active{color:var(--text);border-bottom-color:var(--accent);background:rgba(76,199,255,.07)}
+.pane{display:none;flex-direction:column;gap:8px}
+.pane.active{display:flex}
+.pane>h3{font-size:11.5px;letter-spacing:.02em;color:var(--text-faint);margin:6px 2px 0;font-weight:700}
+.pane>.note{margin:0 2px}
+/* verdict card */
+#verdict{left:68px;top:calc(var(--top-h,52px) + 10px);width:min(23rem,calc(100vw - 440px));min-width:15rem;padding:10px 14px 12px;z-index:2}
+.v-head{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--text-dim);font-weight:650}
+.v-word{font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-.01em;margin:2px 0 4px;display:flex;align-items:center;gap:10px}
+.v-word svg{width:30px;height:30px;flex:none}
+.v-word.v2{color:#4ade80}.v-word.v1{color:#fbbf24}.v-word.v0{color:#f87171}
+#v-reason{margin:0 0 6px;font-size:13px}
+#v-fix{margin:0;font-size:12.5px;color:var(--text-dim)}
+#v-fix b{color:var(--accent);margin-right:4px}
+#verdict .row{margin-top:8px}
+#v-apply:disabled{opacity:.45;cursor:default;filter:none}
+/* room label chips over the scene */
+#chips{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+@media (min-width:761px){
+  body.panel-open #view3d,body.panel-open.mode3d #chips{width:calc(100% - var(--panel-w) - 24px);right:auto}
+}
+#toolbar,#panel,#wallpanel,#drawbar{z-index:4}
+#panel-toggle{z-index:5}
+.rchip{position:absolute;left:0;top:0;display:flex;align-items:center;gap:5px;padding:3px 9px 3px 5px;border-radius:99px;font-size:12px;font-weight:650;white-space:nowrap;pointer-events:auto;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;color:#05140b;box-shadow:0 4px 14px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.25);will-change:transform}
+.rchip svg{width:16px;height:16px;flex:none}
+.rchip small{font-weight:600;opacity:.8}
+.rchip.v2{background:#4ade80}.rchip.v1{background:#fbbf24}.rchip.v0{background:#f87171;color:#1e0606}
+.rchip.drag{cursor:grabbing;box-shadow:0 0 0 2px #fff,0 8px 20px rgba(0,0,0,.5)}
+.rchip.off{display:none}
+#ghost{position:fixed;left:0;top:0;pointer-events:none;display:none;z-index:9;padding:4px 10px;border-radius:99px;border:2px dashed #fff;background:rgba(76,199,255,.35);color:#fff;font-size:12px;font-weight:700;white-space:nowrap}
+#ghost.show{display:block}
+/* palette */
+.pal{display:flex;flex-wrap:wrap;gap:6px}
+.part{display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:99px;border:1px solid var(--border);background:var(--surface-2);cursor:grab;font-size:12.5px;color:var(--text);touch-action:none;user-select:none;transition:border-color var(--t),background var(--t)}
+.part:hover{border-color:var(--accent)}
+.part .pi{min-width:22px;height:22px;padding:0 4px;border-radius:99px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:var(--accent-ink);font-size:10.5px;font-weight:800}
+.part i{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.3)}
+.presets{display:flex;flex-direction:column;gap:5px}
+.presets .btn{text-align:left}
+#room-list .rrow{display:flex;align-items:center;gap:6px;margin:4px 0}
+#room-list .rrow input{flex:1 1 auto;min-width:0;background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius-xs);padding:4px 7px}
+#room-list .dot{width:10px;height:10px;border-radius:50%;flex:none}
+#room-list .rrow .btn{padding:4px 8px}
+/* graph + compare */
+#graph svg{width:100%;height:auto}
+#stats{font-size:12.5px;color:var(--text-dim)}
+#stats b{color:var(--text)}
+#compare table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+#compare th{color:var(--text-faint);font-weight:650;text-align:left;padding:4px}
+#compare td{padding:4px;border-top:1px solid var(--border);vertical-align:top}
+#compare td span{display:block;border-radius:4px;padding:0 3px}
+#compare td span.chg{background:rgba(251,191,36,.18);color:#fde68a}
+#compare .sum{font-size:12.5px;margin:6px 0}
+.vt2{color:#4ade80}.vt1{color:#fbbf24}.vt0{color:#f87171}
+
 /* mobile: panel becomes a bottom sheet */
 @media (max-width:760px){
   :root{--panel-w:100vw}
   #topbar .est{display:none}
   #top{right:12px}
-  #toolbar{top:auto;bottom:calc(60px + env(safe-area-inset-bottom));flex-direction:row;padding:4px;left:50%;transform:translateX(-50%)}
+  #toolbar{top:auto;bottom:calc(74px + env(safe-area-inset-bottom));flex-direction:row;padding:4px;left:50%;transform:translateX(-50%)}
   #toolbar hr{border-top:0;border-left:1px solid var(--border);margin:4px 2px}
   .tool{width:38px;height:38px}
   [data-tip]::after{display:none}
   #panel-toggle{display:none}
-  #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(72vh,620px);border-radius:18px 18px 0 0;transform:translateY(calc(100% - 52px - env(safe-area-inset-bottom)));opacity:1;padding-bottom:env(safe-area-inset-bottom)}
+  #panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(62vh,560px);border-radius:18px 18px 0 0;transform:translateY(calc(100% - 66px - env(safe-area-inset-bottom)));opacity:1;padding-bottom:env(safe-area-inset-bottom)}
   body.panel-open #panel{transform:none}
-  #sheet-handle{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;height:52px;border:0;background:transparent;color:var(--text);font-weight:650;cursor:pointer;width:100%;position:relative}
+  #panel.dragging{transition:none}
+  #sheet-handle{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;height:22px;border:0;background:transparent;color:var(--text);cursor:ns-resize;width:100%;position:relative;touch-action:none}
+  #tabs{padding-top:0}
   #sheet-handle::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;border-radius:99px;background:var(--border-strong);transform:translateX(-50%)}
-  #hud{left:12px;right:12px;bottom:calc(112px + env(safe-area-inset-bottom));min-width:0;max-width:none}
+  #hud{left:12px;right:170px;bottom:calc(124px + env(safe-area-inset-bottom));min-width:0;max-width:none;padding:6px 10px;font-size:11px}
   #legend-unit{display:none}
-  #legendbox,body.panel-open #legendbox{right:12px;top:calc(var(--top-h,100px) + 8px);bottom:auto;width:210px}
+  #legendbox,body.panel-open #legendbox{right:12px;bottom:calc(124px + env(safe-area-inset-bottom));top:auto;width:150px}
+  #verdict{left:12px;right:12px;width:auto;min-width:0;top:calc(var(--top-h,52px) + 6px);padding:8px 12px 10px}
+  .v-word{font-size:22px;margin:0 0 2px}.v-word svg{width:22px;height:22px}
+  #v-reason{font-size:12px;margin-bottom:3px}#v-fix{font-size:11.5px}
+  #verdict .row{margin-top:5px}#verdict .row .btn,#verdict .row .primary{padding:4px 10px;font-size:12px}
   #hint{left:12px;width:calc(100vw - 24px)}
   #toolbar{max-width:calc(100vw - 24px);overflow-x:auto;gap:1px;padding:3px}
   #toolbar hr{display:none}
   .tool{width:31px;height:36px}
   .tool .ico{width:18px;height:18px}
-  #wallpanel{left:12px;right:12px;width:auto;top:auto;bottom:calc(108px + env(safe-area-inset-bottom));max-height:45vh;overflow:auto}
+  #wallpanel{left:12px;right:12px;width:auto;top:auto;bottom:calc(124px + env(safe-area-inset-bottom));max-height:40vh;overflow:auto}
   body.has-sel #hud{display:none}
   #drawbar{left:12px;right:12px;transform:none;max-width:none;top:auto;bottom:calc(172px + env(safe-area-inset-bottom))}
   body.has-sel #drawbar{display:none}
   #walkhint{top:auto;bottom:calc(180px + env(safe-area-inset-bottom))}
+}
+/* short landscape screens (e.g. 844 x 390): toolbar along the bottom, compact overlays */
+@media (min-width:761px) and (max-height:560px){
+  #topbar .est{display:none}
+  #toolbar{top:auto;bottom:8px;left:8px;transform:none;flex-direction:row;padding:3px;gap:1px}
+  #toolbar hr{border-top:0;border-left:1px solid var(--border);margin:4px 2px}
+  .tool{width:32px;height:32px}
+  .tool .ico{width:17px;height:17px}
+  [data-tip]::after{display:none}
+  #hud{display:none}
+  #legendbox,body.panel-open #legendbox{top:calc(var(--top-h,52px) + 6px);bottom:auto;width:150px;padding:5px 10px 3px}
+  #legend-unit{display:none}
+  #verdict{left:12px;top:calc(var(--top-h,52px) + 6px);padding:7px 12px 9px;width:min(20rem,calc(100vw - 570px));min-width:13.5rem}
+  .v-word{font-size:20px;margin:0}.v-word svg{width:20px;height:20px}
+  #v-reason{font-size:12px;margin-bottom:2px}#v-fix{font-size:11.5px}
+  #verdict .row{margin-top:4px}#verdict .row .btn,#verdict .row .primary{padding:3px 9px;font-size:12px}
+  #panel{top:52px;bottom:8px}
+  #wallpanel{top:52px;max-height:calc(100vh - 64px)}
 }
 @media (prefers-reduced-motion:reduce){:root{--t:0ms}}
 </style>
@@ -212,6 +296,8 @@ input[type=range]{accent-color:var(--accent);width:9rem}
 <div id="stage">
   <canvas id="plan" aria-label="floor plan editor"></canvas>
   <canvas id="view3d" aria-label="3D view"></canvas>
+  <div id="chips" aria-label="rooms"></div>
+  <div id="ghost" aria-hidden="true"></div>
 
   <div id="top">
   <header id="topbar" class="float">
@@ -233,6 +319,17 @@ input[type=range]{accent-color:var(--accent);width:9rem}
     <label class="toggle"><input type="checkbox" id="rays"><span data-i18n="rays">Signal rays</span></label>
   </div>
   </div>
+
+  <section id="verdict" class="float" aria-live="polite" aria-labelledby="v-title">
+    <div class="v-head"><span id="v-title" data-i18n="v_title">Whole home</span><span id="v-meta"></span></div>
+    <div id="v-word" class="v-word"></div>
+    <p id="v-reason"></p>
+    <p id="v-fix"><b data-i18n="v_fix">Fix</b> <span id="v-fix-text"></span></p>
+    <div class="row">
+      <button id="v-apply" class="primary" data-i18n="v_apply">Apply fix</button>
+      <button id="v-pin" class="btn" data-i18n="pin">Pin this setup as A</button>
+    </div>
+  </section>
 
   <nav id="toolbar" class="float" aria-label="tools">
     <button class="tool" data-tool="select" data-i18n-tip="tip_select"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg></button>
@@ -312,6 +409,10 @@ input[type=range]{accent-color:var(--accent);width:9rem}
     <button id="start-trace" class="opt"><b data-i18n="start_trace">Trace a floor-plan image</b><span data-i18n="start_trace_d"></span></button>
     <button id="start-walk" class="opt"><b data-i18n="start_walk">Walk mode (phone)</b><span data-i18n="start_walk_d"></span></button>
     <div class="opt">
+      <b data-i18n="start_presets">Presets</b>
+      <div class="row presets" id="start-presets"></div>
+    </div>
+    <div class="opt">
       <b data-i18n="start_example">Load an example</b>
       <div class="row">
         <button id="start-apartment" class="btn" data-i18n="ex_apartment">Sample apartment</button>
@@ -323,8 +424,38 @@ input[type=range]{accent-color:var(--accent);width:9rem}
   <button id="panel-toggle" class="float tool" data-i18n-tip="tip_panel" aria-controls="panel" style="width:42px;height:42px"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 
   <aside id="panel" class="float" aria-label="settings">
-    <button id="sheet-handle" aria-controls="panel"><span data-i18n="settings">Settings</span></button>
+    <button id="sheet-handle" aria-controls="panel" aria-label="drag to resize"></button>
+    <div id="tabs" role="tablist">
+      <button role="tab" data-tab="parts" data-i18n="tab_parts">Parts</button>
+      <button role="tab" data-tab="calc" class="active" data-i18n="tab_calc">Calculator</button>
+      <button role="tab" data-tab="graph" data-i18n="tab_graph">Graph</button>
+      <button role="tab" data-tab="compare" data-i18n="tab_compare">Compare</button>
+    </div>
     <div id="panel-scroll">
+
+    <div class="pane" data-pane="parts" role="tabpanel">
+      <p class="note" data-i18n="pal_hint"></p>
+      <h3 data-i18n="pal_router">Router</h3>
+      <div class="pal" id="pal-ap">
+        <button class="part" data-part="ap:0"><span class="pi">5</span><span>Wi-Fi 5</span></button>
+        <button class="part" data-part="ap:1"><span class="pi">6</span><span>Wi-Fi 6</span></button>
+        <button class="part" data-part="ap:2"><span class="pi">6E</span><span>Wi-Fi 6E</span></button>
+        <button class="part" data-part="ap:3"><span class="pi">7</span><span>Wi-Fi 7</span></button>
+      </div>
+      <p class="note" data-i18n="pal_router_note"></p>
+      <h3 data-i18n="pal_mesh">Mesh node</h3>
+      <div class="pal"><button class="part" data-part="mesh"><span class="pi">M</span><span data-i18n="pal_mesh_chip">Mesh node</span></button></div>
+      <h3 data-i18n="pal_walls">Wall material</h3>
+      <div class="pal" id="pal-walls"></div>
+      <h3 data-i18n="pal_rooms">Room label</h3>
+      <div class="pal" id="pal-rooms"></div>
+      <h3 data-i18n="room_list">Rooms</h3>
+      <div id="room-list"></div>
+      <h3 data-i18n="presets">Presets</h3>
+      <div class="presets" id="preset-list"></div>
+    </div>
+
+    <div class="pane active" data-pane="calc" role="tabpanel">
 
     <details class="card" open>
       <summary><svg class="ico" viewBox="0 0 24 24"><path d="M4 10a12 12 0 0 1 16 0M7 13a8 8 0 0 1 10 0"/><rect x="6" y="16" width="12" height="4" rx="2"/></svg><span data-i18n="section_ap">Access points</span></summary>
@@ -383,6 +514,10 @@ input[type=range]{accent-color:var(--accent);width:9rem}
             <option value="blank" data-i18n="ex_blank">Blank</option>
             <option value="apartment" data-i18n="ex_apartment">Sample apartment</option>
             <option value="office" data-i18n="ex_office">Sample office</option>
+            <option value="preset:0">원룸 · 공유기 1대 (4K 스트리밍 됨)</option>
+            <option value="preset:1">30평 아파트 · 현관 구석 공유기 (끊김)</option>
+            <option value="preset:2">30평 아파트 · 거실 가운데 공유기 (화상회의 정도)</option>
+            <option value="preset:3">30평 아파트 · 공유기 + 메시 1대 (4K 스트리밍 됨)</option>
           </select></label>
         <h3 data-i18n="section_file">File &amp; share</h3>
         <div class="row">
@@ -422,6 +557,24 @@ input[type=range]{accent-color:var(--accent);width:9rem}
         </div>
       </div>
     </details>
+    </div>
+
+    <div class="pane" data-pane="graph" role="tabpanel">
+      <h3 data-i18n="graph_title">Median signal per room</h3>
+      <div id="graph"></div>
+      <h3 data-i18n="graph_stats">Coverage</h3>
+      <div id="stats"></div>
+    </div>
+
+    <div class="pane" data-pane="compare" role="tabpanel">
+      <p class="note" data-i18n="cmp_hint"></p>
+      <div class="row">
+        <button id="pin" class="btn" data-i18n="pin">Pin this setup as A</button>
+        <button id="unpin" class="btn" data-i18n="unpin">Unpin</button>
+        <button id="csv" class="btn" data-i18n="csv">Export CSV</button>
+      </div>
+      <div id="compare"></div>
+    </div>
 
     </div>
   </aside>
